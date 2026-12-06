@@ -41,11 +41,95 @@
          reports to, so the deployed domain never has to be known in advance. -->
     <meta name="umami-script-url" content="https://anal.bokuao-playground.com/script.js" />
     <meta name="umami-website-id" content="f316050a-cc92-4f59-884f-8d4e4d99eb20" />
+    <!-- Blog archive endpoint. One manual scrape fills the archive and a small
+         service serves it; while this tag is empty the blog screen says the
+         archive is not connected and no request leaves the page.
+         Local development: `PHANSI_API_BASE=... node tools/serve.mjs` overrides
+         this value while serving, so the file keeps pointing at production. -->
+    <meta name="phansi-api-base" content="https://api.bokuao-playground.com/ps" />
     <link rel="icon" href="assets/pixel/heart.svg" />
     <link rel="stylesheet" href="css/style.css" />
   </head>
 
   <body class="mode-red">
+    <!-- No-JS fallback. It is visible by default and the app hides it as the
+         first thing it does, so a browser that refuses to run the module (a
+         blocker extension, a script-blocking shield, a very old engine) shows
+         what went wrong instead of a blank page. Both #intro and #app start
+         hidden, which is why a dead script used to render as empty red. -->
+    <noscript>
+      <div class="boot-note">
+        <div class="window">
+          <div class="window__bar">script disabled</div>
+          <div class="window__text">
+            <p>This app is a JavaScript module and needs scripts enabled.</p>
+            <p class="muted">Allow JavaScript for this address, or turn off the shield/blocker for it, then reload.</p>
+          </div>
+        </div>
+      </div>
+    </noscript>
+    <div id="boot-note" class="boot-note">
+      <div class="window">
+        <div class="window__bar">startup error</div>
+        <div class="window__text">
+          <p>The app did not start: <code>js/main.js</code> never ran.</p>
+          <p id="boot-note-detail" class="muted">
+            Something blocked the module script for this address. Check the browser
+            console, the shield/blocker for this site, or any extension that rewrites
+            scripts. This page works in a plain Chromium profile.
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Watchdog. Inline on purpose: it cannot be blocked as a separate request,
+         and it runs even when the module never loads. A browser shield or an
+         antivirus proxy answering 499 for js/main.js is exactly the case this
+         reports, and it names the URL that failed. -->
+    <script>
+      (function () {
+        var note = document.getElementById("boot-note");
+        var detail = document.getElementById("boot-note-detail");
+        var moduleRequested = false;
+
+        function say(message) {
+          if (!detail) return;
+          detail.textContent = message;
+        }
+
+        window.addEventListener(
+          "error",
+          function (event) {
+            var target = event.target;
+            if (target && (target.tagName === "SCRIPT" || target.tagName === "LINK")) {
+              say(
+                "The browser refused " +
+                  (target.src || target.href) +
+                  ". This usually comes from a shield, an extension, or a local antivirus proxy; nothing in the app can be blamed for it."
+              );
+            }
+          },
+          true
+        );
+
+        // A module that fails its first request never reports anything, so the
+        // watchdog checks whether it ever started.
+        window.setTimeout(function () {
+          if (window.__phansiBooted) {
+            note && note.remove();
+            return;
+          }
+          say(
+            "js/main.js did not run within 5 seconds. The browser console should show which request failed (a 499 means an antivirus or proxy blocked it). Opening this page from a local server instead of a public hostname often avoids it."
+          );
+        }, 5000);
+
+        window.__phansiModuleRequested = function () {
+          moduleRequested = true;
+        };
+      })();
+    </script>
+
     <!-- Entry gate: shown once per browser session. -->
     <div id="intro" class="intro" hidden>
       <div id="intro-slot" class="intro__inner"></div>

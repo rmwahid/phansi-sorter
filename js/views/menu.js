@@ -44,6 +44,13 @@ export const renderMenu = (root, { navigate }) => {
       h("span", { class: "badge" }, `${draftCount} songs`),
       () => navigate("setup")
     ),
+    actionRow(
+      glyph("heart", "glyph--lg"),
+      "Blog archive",
+      "The member diary, kept post by post.",
+      null,
+      () => navigate("blog")
+    ),
   ];
 
   if (hasVoting) {

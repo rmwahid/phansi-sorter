@@ -5,6 +5,15 @@
 // over file://).
 //
 // Run: node tools/serve.mjs [port]
+//
+// For a local blog-archive preview, point the app at a running archive API
+// without editing index.html:
+//
+//   PHANSI_API_BASE=http://127.0.0.1:3920/ps node tools/serve.mjs
+//
+// The value is injected into the phansi-api-base meta tag while the file is
+// served; the file on disk keeps an empty tag so a deployment stays unconfigured
+// until someone fills it in deliberately.
 
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
@@ -14,7 +23,24 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const port = Number(process.argv[2] || 4173);
-const host = "127.0.0.1";
+// Bind every interface, IPv6 included. Brave resolves localhost to ::1 first and
+// an IPv4-only listener makes that attempt fail, which surfaces as a page whose
+// module script never loads. "::" accepts both families on Windows and Linux.
+const host = process.env.PHANSI_HOST || "::";
+const apiBase = (process.env.PHANSI_API_BASE || "").trim();
+
+/**
+ * Inject the dev archive endpoint into index.html on the way out. The meta tag
+ * is the single source of truth for the app; only this dev server rewrites it.
+ */
+const withApiBase = (body, target) => {
+  if (!apiBase || extname(target).toLowerCase() !== ".html") return body;
+  const html = body.toString("utf8");
+  return html.replace(
+    /(<meta\s+name="phansi-api-base"\s+content=")[^"]*(")/,
+    `$1${apiBase.replace(/"/g, "&quot;")}$2`
+  );
+};
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -56,10 +82,10 @@ const server = createServer(async (req, res) => {
       res.writeHead(404).end("not found");
       return;
     }
-    const body = await readFile(target);
+    const body = withApiBase(await readFile(target), target);
     res.writeHead(200, {
       "content-type": TYPES[extname(target).toLowerCase()] || "application/octet-stream",
-      "content-length": body.length,
+      "content-length": Buffer.byteLength(body),
       "cache-control": "no-store",
     });
     res.end(req.method === "HEAD" ? undefined : body);
@@ -69,5 +95,6 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(port, host, () => {
-  console.log(`PhansiSorter on http://${host}:${port}/`);
+  // Localhost is what gets typed; the bound address is just the listen target.
+  console.log(`PhansiSorter on http://localhost:${port}/ (bound to ${host})`);
 });

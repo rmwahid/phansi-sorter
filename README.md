@@ -73,6 +73,37 @@ Events, following the reference sorter:
 | `share-x` | `songs`, `filter` |
 | `mode-change` | `mode` (red/black) |
 
+## Blog archive (optional)
+
+The menu's "Blog archive" entry reads the member diary from a separate service;
+the archive itself is not part of this repo. One manual scrape fills a Supabase
+project (tables `ps_blog`, `ps_blog_block`, `ps_media` and the `ps-archives`
+bucket) and a small read-only API serves it. Point the app at that service with
+one meta tag:
+
+```html
+<meta name="phansi-api-base" content="https://api.example.com/ps" />
+```
+
+While the tag is empty the blog screen says the archive is not connected and no
+request leaves the page, the same opt-in pattern as analytics. The client lives
+in `js/lib/archive.js` and reads two endpoints:
+
+| Endpoint | Returns |
+|---|---|
+| `GET /blogs?page=&limit=&writer=&q=` | `{ blogs, total, page, limit, total_pages }`, newest first |
+| `GET /blogs/{blogId}` | the post plus `blocks` (ordered) and `media` |
+
+The post body is stored as ordered blocks (`text`, `image`, `video`) instead of
+"one text blob plus an image list", so the detail screen renders the same
+sequence the source page had: text, image, text, video, text. Video clips are
+deliberately **not** uploaded to the bucket; only a poster frame taken from the
+middle of each clip is stored, and the detail screen shows that frame with a
+note. This keeps the archive small and avoids hotlinking.
+
+The API must allow this site's origin in `CORS_ORIGINS`
+(`https://phansi-sorter.pages.dev` and any custom domain).
+
 ## Screens
 
 | Route | Screen | What it does |
@@ -81,6 +112,8 @@ Events, following the reference sorter:
 | `#/setup` | Build the list | One switch for everything plus a per-year list; each song can be toggled |
 | `#/vote` | Which one? | A/B comparison with an inline Spotify player per side, progress meter, A/B keys |
 | `#/result` | Ranking | Full ranking, receipt PNG export, share text for X |
+| `#/blog` | Blog archive | Member diary list, newest first, with search and a member filter |
+| `#/blogpost?id=<id>` | One post | The body rendered in published order: text, image, video poster, text |
 
 The receipt image carries the official wordmark and two butterflies (drawn onto
 the canvas from `assets/logo`, tinted so they stay legible on pink paper), the
@@ -176,11 +209,13 @@ js/data/songs.js            catalogue + filter groups
 js/lib/engine.js            resumable pairwise merge sort (pure)
 js/lib/store.js             localStorage session and draft
 js/lib/receipt.js           canvas receipt renderer
+js/lib/archive.js           read-only client for the blog archive API
 js/lib/dom.js               hyperscript helpers, switches, date/format helpers
 js/views/menu.js            menu screen
 js/views/setup.js           song selection
 js/views/vote.js            comparison loop
 js/views/result.js          ranking, export, share
+js/views/blog.js            blog list + one post rendered in published order
 js/views/common.js          panels, dialog boxes, Spotify player
 assets/logo/                official wordmark + its provenance note
 assets/pixel/               generated sprites (tools/gen-pixel-assets.mjs)

@@ -26,6 +26,33 @@ import { estimateTotalComparisons } from "./engine.js";
 const SESSION_KEY = "phansiSorterSession_v1";
 const DRAFT_KEY = "phansiSorterDraft_v1";
 
+// Storage access can throw, not just return null: private windows and hardened
+// profiles reject localStorage entirely. Every touch goes through these so a
+// blocked store degrades to "nothing is remembered" instead of breaking the app.
+const readRaw = (key) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+
+const writeRaw = (key, value) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // The run simply will not survive a reload in this browser.
+  }
+};
+
+const removeRaw = (key) => {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Nothing to clear.
+  }
+};
+
 const safeParse = (raw) => {
   if (!raw) return null;
   try {
@@ -37,7 +64,7 @@ const safeParse = (raw) => {
 };
 
 export const loadSession = () => {
-  const session = safeParse(localStorage.getItem(SESSION_KEY));
+  const session = safeParse(readRaw(SESSION_KEY));
   if (!session || !Array.isArray(session.songIds)) return null;
 
   // Drop ids that are no longer in the catalogue so a renamed song cannot
@@ -75,11 +102,11 @@ export const loadSession = () => {
 
 export const saveSession = (session) => {
   const next = { ...session, updatedAt: new Date().toISOString() };
-  localStorage.setItem(SESSION_KEY, JSON.stringify(next));
+  writeRaw(SESSION_KEY, JSON.stringify(next));
   return next;
 };
 
-export const clearSession = () => localStorage.removeItem(SESSION_KEY);
+export const clearSession = () => removeRaw(SESSION_KEY);
 
 export const createSession = ({ songIds, filterLabel }) => ({
   v: 1,
@@ -103,7 +130,7 @@ export const defaultDraftState = () => ({
 });
 
 export const loadDraft = () => {
-  const draft = safeParse(localStorage.getItem(DRAFT_KEY));
+  const draft = safeParse(readRaw(DRAFT_KEY));
   if (!draft || typeof draft.songActive !== "object" || draft.songActive === null) return null;
 
   const fallback = defaultDraftState();
@@ -129,7 +156,7 @@ export const loadDraft = () => {
 };
 
 export const saveDraft = (state) => {
-  localStorage.setItem(
+  writeRaw(
     DRAFT_KEY,
     JSON.stringify({
       v: 1,

@@ -1,0 +1,83 @@
+// Archive API client tests.
+//
+// The client must stay completely silent until a base URL is configured, and it
+// must build the request URLs the archive service expects. `fetch` is stubbed so
+// nothing leaves the machine.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+
+const metas = new Map();
+globalThis.document = {
+  querySelector: (selector) => {
+    const match = selector.match(/meta\[name="([^"]+)"\]/);
+    if (!match) return null;
+    return metas.has(match[1]) ? { content: metas.get(match[1]) } : null;
+  },
+};
+
+const requests = [];
+globalThis.fetch = async (url) => {
+  requests.push(String(url));
+  return {
+    ok: true,
+    json: async () => ({ blogs: [], total: 0, page: 1, total_pages: 0 }),
+  };
+};
+
+const { archiveEnabled, fetchBlogs, fetchBlog } = await import("../js/lib/archive.js");
+
+test("stays disabled while the meta tag is empty", () => {
+  metas.clear();
+  assert.equal(archiveEnabled(), false);
+});
+
+test("reports the base URL from the meta tag, without a trailing slash", async () => {
+  metas.set("phansi-api-base", "https://api.example.com/ps/");
+  assert.equal(archiveEnabled(), true);
+  await fetchBlogs();
+  assert.equal(requests.at(-1), "https://api.example.com/ps/blogs?page=1&limit=20");
+});
+
+test("encodes paging, writer and search into the query string", async () => {
+  metas.set("phansi-api-base", "https://api.example.com/ps");
+  await fetchBlogs({ page: 3, limit: 12, writer: "凛花", q: "旅行" });
+  const url = new URL(requests.at(-1));
+  assert.equal(url.pathname, "/ps/blogs");
+  assert.equal(url.searchParams.get("page"), "3");
+  assert.equal(url.searchParams.get("limit"), "12");
+  assert.equal(url.searchParams.get("writer"), "凛花");
+  assert.equal(url.searchParams.get("q"), "旅行");
+});
+
+test("fetches a single post by id", async () => {
+  metas.set("phansi-api-base", "https://api.example.com/ps");
+  await fetchBlog(203);
+  assert.equal(requests.at(-1), "https://api.example.com/ps/blogs/203");
+});
+
+test("rejects an id that is not a number instead of requesting it", async () => {
+  metas.set("phansi-api-base", "https://api.example.com/ps");
+  const before = requests.length;
+
+  for (const bad of ["../writers", "203/../writers", "", "abc", "-1", "2.5"]) {
+    await assert.rejects(() => fetchBlog(bad), /invalid blog id/);
+  }
+
+  assert.equal(requests.length, before, "no request may leave for an invalid id");
+});
+
+test("clamps paging values instead of forwarding nonsense", async () => {
+  metas.set("phansi-api-base", "https://api.example.com/ps");
+  await fetchBlogs({ page: "abc", limit: "9999" });
+  const url = new URL(requests.at(-1));
+  assert.equal(url.searchParams.get("page"), "1");
+  assert.equal(url.searchParams.get("limit"), "100");
+});
+
+test("ignores a base URL whose scheme is not http(s)", async () => {
+  for (const bad of ["javascript:alert(1)", "data:text/html,x", "file:///etc/passwd"]) {
+    metas.set("phansi-api-base", bad);
+    assert.equal(archiveEnabled(), false, `must not accept ${bad}`);
+  }
+});
