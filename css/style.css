@@ -1372,8 +1372,11 @@ body.mode-black .muted {
 .blog-block--text {
   font-size: 14px;
   line-height: 1.9;
+  /* The archive keeps the line breaks the author typed, so they have to render. */
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  /* An empty text block is a deliberate gap between sections in the post. */
+  min-height: 1em;
 }
 
 .blog-block--image img,
