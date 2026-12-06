@@ -44,13 +44,6 @@ export const renderMenu = (root, { navigate }) => {
       h("span", { class: "badge" }, `${draftCount} songs`),
       () => navigate("setup")
     ),
-    actionRow(
-      glyph("heart", "glyph--lg"),
-      "Blog archive",
-      "The member diary, kept post by post.",
-      null,
-      () => navigate("blog")
-    ),
   ];
 
   if (hasVoting) {
@@ -99,6 +92,18 @@ export const renderMenu = (root, { navigate }) => {
       )
     );
   }
+
+  // The diary sits on its own, below everything that belongs to the sorter, so
+  // it cannot split "start / resume / last result" into two groups.
+  rows.push(
+    actionRow(
+      glyph("heart", "glyph--lg"),
+      "Blog archive",
+      "The member diary, kept post by post.",
+      null,
+      () => navigate("blog")
+    )
+  );
 
   root.appendChild(
     h(
