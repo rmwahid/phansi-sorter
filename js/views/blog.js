@@ -217,7 +217,9 @@ const mediaFigure = (kind, medium, caption, loadingLabel = "loading image") => {
 
   const image = h("img", {
     alt: "",
-    loading: "lazy",
+    // Detail images are the content, and a lazy image with no intrinsic size
+    // can stay at 0x0 and never be considered visible, so it would never load.
+    loading: "eager",
     decoding: "async",
     onload: () => settle(true),
     onerror: () => settle(false),
