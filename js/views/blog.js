@@ -6,7 +6,7 @@
 // image, video, text stay in the same sequence as the source page.
 
 import { h, glyph, formatDate } from "../lib/dom.js";
-import { archiveEnabled, fetchBlog, fetchBlogs, fetchWriters } from "../lib/archive.js";
+import { archiveEnabled, fetchBlog, fetchBlogs, fetchWriters, resolveMediaUrl } from "../lib/archive.js";
 import { panel, windowBox, notice, butterflyRow } from "./common.js";
 
 const PAGE_SIZE = 12;
@@ -195,6 +195,42 @@ export const renderBlog = (root, { navigate }) => {
 
 /* ------------------------------------------------------------- detail screen */
 
+const fileNameFor = (url) => {
+  try {
+    const parts = new URL(url, location.href).pathname.split("/").filter(Boolean);
+    const file = parts[parts.length - 1] || "image";
+    const blogId = parts[parts.length - 2] || "post";
+    return `phantom-siita-${blogId}-${file}`;
+  } catch {
+    return "phantom-siita-image";
+  }
+};
+
+/**
+ * Save the image through a blob so the browser writes a file instead of
+ * opening a tab. A cross-origin `download` attribute is ignored, so the anchor
+ * only works with a same-origin object URL. `resolveMediaUrl` pins the request
+ * to the configured archive origin and the fetch refuses redirects.
+ */
+const saveImage = async (url) => {
+  const safe = resolveMediaUrl(url);
+  if (!safe) return;
+
+  try {
+    const response = await fetch(safe, { redirect: "error", credentials: "omit" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const link = h("a", { href: objectUrl, download: fileNameFor(safe) });
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  } catch {
+    window.open(safe, "_blank", "noopener");
+  }
+};
+
 /**
  * Image with a loading placeholder.
  *
@@ -203,16 +239,32 @@ export const renderBlog = (root, { navigate }) => {
  * bytes arrive, which is why a post could look like a stray line for seconds.
  * The frame holds a placeholder in that gap, and the image is revealed once it
  * is fully loaded instead of painting top to bottom.
+ *
+ * Open and download stay reachable while the frame is loading or failed; a
+ * failed image can be retried without leaving the post.
  */
 const mediaFigure = (kind, medium, caption, loadingLabel = "loading image") => {
+  const noun = kind === "video" ? "poster" : "image";
   let figure;
+
   const status = h("span", { class: "blog-block__status", role: "status" }, loadingLabel);
 
   const settle = (loaded) => {
     if (!figure) return;
     figure.classList.remove("is-loading");
     figure.classList.add(loaded ? "is-loaded" : "is-error");
-    if (!loaded) status.textContent = "image unavailable";
+    if (!loaded) status.textContent = `${noun} unavailable`;
+  };
+
+  const retry = () => {
+    figure.classList.remove("is-error");
+    figure.classList.add("is-loading");
+    status.textContent = loadingLabel;
+    const url = new URL(medium.url, location.href);
+    // A failed response can be cached, so retry with a URL the browser has not
+    // seen yet. The API ignores the query string.
+    url.searchParams.set("retry", String(Date.now()));
+    image.src = url.toString();
   };
 
   const image = h("img", {
@@ -226,10 +278,45 @@ const mediaFigure = (kind, medium, caption, loadingLabel = "loading image") => {
     src: medium.url,
   });
 
+  const actions = h(
+    "div",
+    { class: "blog-block__actions" },
+    h(
+      "a",
+      {
+        class: "blog-block__action",
+        href: medium.url,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        title: `Open ${noun} in new tab`,
+        "aria-label": `Open ${noun} in new tab`,
+      },
+      glyph("external", "glyph--lg")
+    ),
+    h(
+      "button",
+      {
+        class: "blog-block__action",
+        type: "button",
+        title: `Download ${noun}`,
+        "aria-label": `Download ${noun}`,
+        onclick: () => saveImage(medium.url),
+      },
+      glyph("download", "glyph--lg")
+    )
+  );
+
+  const overlay = h(
+    "div",
+    { class: "blog-block__overlay" },
+    status,
+    h("button", { class: "blog-block__retry", type: "button", onclick: retry }, "retry")
+  );
+
   figure = h(
     "figure",
     { class: `blog-block blog-block--${kind} is-loading` },
-    h("div", { class: "blog-block__frame" }, image, status),
+    h("div", { class: "blog-block__frame" }, image, overlay, actions),
     caption ? h("figcaption", { class: "muted" }, caption) : null
   );
 

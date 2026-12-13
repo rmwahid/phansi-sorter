@@ -69,6 +69,48 @@ const request = async (path) => {
   return response.json();
 };
 
+/** Loopback, link-local, private, CGNAT, and multicast ranges. */
+const PRIVATE_HOST =
+  /^(localhost|127\.|0\.|10\.|169\.254\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\.|22[4-9]\.|23[0-9]\.|24[0-9]\.|25[0-5]\.)/i;
+
+/**
+ * Validate a media URL the API returned before the browser fetches it again.
+ *
+ * The download button re-fetches the image to turn it into a blob, so the URL
+ * must stay on the configured endpoint: http(s), same origin as the API base,
+ * under /media/, without credentials, and not on a loopback or private host.
+ * The caller fetches with `redirect: "error"` so a redirect cannot move the
+ * request somewhere else after this check.
+ */
+export const resolveMediaUrl = (value) => {
+  const base = baseUrl();
+  if (!base) return null;
+
+  let target;
+  let allowed;
+  try {
+    target = new URL(value);
+    allowed = new URL(base);
+  } catch {
+    return null;
+  }
+
+  if (target.protocol !== "https:" && target.protocol !== "http:") return null;
+  if (target.username || target.password) return null;
+  if (target.origin !== allowed.origin) return null;
+
+  const host = target.hostname.toLowerCase();
+  if (PRIVATE_HOST.test(host) || host.endsWith(".local") || host.endsWith(".internal")) {
+    return null;
+  }
+  if (host === "[::1]" || /^(fc|fd|fe80)/.test(host)) return null;
+
+  const prefix = allowed.pathname.replace(/\/$/, "");
+  if (!target.pathname.startsWith(`${prefix}/media/`)) return null;
+
+  return target.href;
+};
+
 /** Positive integer, or null when the value is not one. */
 const asPositiveInt = (value) => {
   if (!/^\d{1,9}$/.test(String(value))) return null;

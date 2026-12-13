@@ -25,7 +25,9 @@ globalThis.fetch = async (url) => {
   };
 };
 
-const { archiveEnabled, fetchBlogs, fetchBlog } = await import("../js/lib/archive.js");
+const { archiveEnabled, fetchBlogs, fetchBlog, resolveMediaUrl } = await import(
+  "../js/lib/archive.js"
+);
 
 test("stays disabled while the meta tag is empty", () => {
   metas.clear();
@@ -80,4 +82,42 @@ test("ignores a base URL whose scheme is not http(s)", async () => {
     metas.set("phansi-api-base", bad);
     assert.equal(archiveEnabled(), false, `must not accept ${bad}`);
   }
+});
+
+test("accepts a media URL only on the configured origin and media path", () => {
+  metas.set("phansi-api-base", "https://api.example.com/ps");
+
+  assert.equal(
+    resolveMediaUrl("https://api.example.com/ps/media/217/img_0.jpeg"),
+    "https://api.example.com/ps/media/217/img_0.jpeg"
+  );
+
+  for (const bad of [
+    "https://evil.example.com/ps/media/217/img_0.jpeg",
+    "https://api.example.com/ps/blogs/217",
+    "https://api.example.com/ps/media/../blogs/217",
+    "http://api.example.com/ps/media/217/img_0.jpeg",
+    "https://user:pass@api.example.com/ps/media/217/img_0.jpeg",
+    "javascript:alert(1)",
+    "/ps/media/217/img_0.jpeg",
+    "https://localhost/ps/media/217/img_0.jpeg",
+    "https://127.0.0.1/ps/media/217/img_0.jpeg",
+    "https://10.0.0.1/ps/media/217/img_0.jpeg",
+    "https://172.16.0.1/ps/media/217/img_0.jpeg",
+    "https://192.168.1.1/ps/media/217/img_0.jpeg",
+    "https://169.254.169.254/ps/media/217/img_0.jpeg",
+    "https://[::1]/ps/media/217/img_0.jpeg",
+  ]) {
+    assert.equal(resolveMediaUrl(bad), null, `must reject ${bad}`);
+  }
+});
+
+test("keeps a base subpath when validating media URLs", () => {
+  metas.set("phansi-api-base", "https://api.example.com/some/ps");
+
+  assert.equal(
+    resolveMediaUrl("https://api.example.com/some/ps/media/1/img_0.jpeg"),
+    "https://api.example.com/some/ps/media/1/img_0.jpeg"
+  );
+  assert.equal(resolveMediaUrl("https://api.example.com/ps/media/1/img_0.jpeg"), null);
 });
