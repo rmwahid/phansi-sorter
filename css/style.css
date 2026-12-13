@@ -1453,6 +1453,13 @@ body.mode-black .muted {
   background: var(--paper-dark);
 }
 
+/* The media rule stretches every img in the figure to 100%; keep the button
+   glyph at its icon size instead of letting it fill the whole button. */
+.blog-block__action .glyph {
+  width: 18px;
+  height: 18px;
+}
+
 .blog-block__action:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
@@ -1479,8 +1486,7 @@ body.mode-black .muted {
   display: inline-flex;
 }
 
-.blog-block.is-loaded .blog-block__overlay,
-.blog-block.is-loaded .blog-block__actions {
+.blog-block.is-loaded .blog-block__overlay {
   display: none;
 }
 
