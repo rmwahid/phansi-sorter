@@ -69,44 +69,72 @@ const request = async (path) => {
   return response.json();
 };
 
-/** Loopback, link-local, private, CGNAT, and multicast ranges. */
-const PRIVATE_HOST =
-  /^(localhost|127\.|0\.|10\.|169\.254\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\.|22[4-9]\.|23[0-9]\.|24[0-9]\.|25[0-5]\.)/i;
+/** The only media path the UI ever loads: /img/<blog id>/<archived file>. */
+const MEDIA_PROXY =
+  /^\/img\/([0-9]{1,6})\/((?:img|video)_[0-9]{1,3}\.(?:jpeg|jpg|png|gif|webp))$/;
 
 /**
- * Validate a media URL the API returned before the browser fetches it again.
+ * Rewrite an API media URL to the same-origin /img/ proxy path. The Pages
+ * Function validates the same shape again before it contacts the API, so this
+ * conversion only keeps the API host out of the browser.
+ */
+const proxyMediaUrl = (value) => {
+  if (typeof value !== "string") return value;
+
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return value;
+  }
+
+  const match = url.pathname.match(
+    /^\/ps\/media\/([0-9]{1,6})\/((?:img|video)_[0-9]{1,3}\.(?:jpeg|jpg|png|gif|webp))$/
+  );
+  return match ? `/img/${match[1]}/${match[2]}` : value;
+};
+
+const withProxiedThumbnails = (payload) => {
+  if (!payload || !Array.isArray(payload.blogs)) return payload;
+  return {
+    ...payload,
+    blogs: payload.blogs.map(blog => ({
+      ...blog,
+      thumbnail_url: proxyMediaUrl(blog.thumbnail_url),
+    })),
+  };
+};
+
+const withProxiedMedia = (payload) => {
+  if (!payload) return payload;
+  return {
+    ...payload,
+    thumbnail_url: proxyMediaUrl(payload.thumbnail_url),
+    media: Array.isArray(payload.media)
+      ? payload.media.map(medium => ({ ...medium, url: proxyMediaUrl(medium.url) }))
+      : payload.media,
+  };
+};
+
+/**
+ * Validate the media URL before the download button re-fetches it.
  *
- * The download button re-fetches the image to turn it into a blob, so the URL
- * must stay on the configured endpoint: http(s), same origin as the API base,
- * under /media/, without credentials, and not on a loopback or private host.
- * The caller fetches with `redirect: "error"` so a redirect cannot move the
- * request somewhere else after this check.
+ * The download path re-fetches the image to turn it into a blob, so it must be
+ * same-origin with the app and match the strict proxy path. The Pages Function
+ * repeats the validation on the server side.
  */
 export const resolveMediaUrl = (value) => {
-  const base = baseUrl();
-  if (!base) return null;
-
   let target;
-  let allowed;
   try {
-    target = new URL(value);
-    allowed = new URL(base);
+    target = new URL(value, location.href);
   } catch {
     return null;
   }
 
   if (target.protocol !== "https:" && target.protocol !== "http:") return null;
+  if (target.origin !== location.origin) return null;
   if (target.username || target.password) return null;
-  if (target.origin !== allowed.origin) return null;
-
-  const host = target.hostname.toLowerCase();
-  if (PRIVATE_HOST.test(host) || host.endsWith(".local") || host.endsWith(".internal")) {
-    return null;
-  }
-  if (host === "[::1]" || /^(fc|fd|fe80)/.test(host)) return null;
-
-  const prefix = allowed.pathname.replace(/\/$/, "");
-  if (!target.pathname.startsWith(`${prefix}/media/`)) return null;
+  if (!MEDIA_PROXY.test(target.pathname)) return null;
 
   return target.href;
 };
@@ -135,14 +163,14 @@ export const fetchWriters = () => request("/writers");
  * One page of posts, newest first.
  * Returns `{ blogs, total, page, total_pages }`.
  */
-export const fetchBlogs = ({ page = 1, limit = 20, writer = "", q = "" } = {}) => {
+export const fetchBlogs = async ({ page = 1, limit = 20, writer = "", q = "" } = {}) => {
   const safePage = clamp(page, 1, 10000);
   const safeLimit = clamp(limit, 20, 100);
 
   const params = new URLSearchParams({ page: String(safePage), limit: String(safeLimit) });
   if (writer) params.set("writer", writer);
   if (q) params.set("q", q);
-  return request(`/blogs?${params.toString()}`);
+  return withProxiedThumbnails(await request(`/blogs?${params.toString()}`));
 };
 
 /**
@@ -153,8 +181,8 @@ export const fetchBlogs = ({ page = 1, limit = 20, writer = "", q = "" } = {}) =
  * The id comes from the hash, so it is checked to be digits before it is used:
  * anything else would be an invented endpoint, not a post.
  */
-export const fetchBlog = (blogId) => {
+export const fetchBlog = async (blogId) => {
   const id = asPositiveInt(blogId);
-  if (id === null) return Promise.reject(new Error("invalid blog id"));
-  return request(`/blogs/${id}`);
+  if (id === null) throw new Error("invalid blog id");
+  return withProxiedMedia(await request(`/blogs/${id}`));
 };

@@ -29,6 +29,54 @@ const port = Number(process.argv[2] || 4173);
 const host = process.env.PHANSI_HOST || "::";
 const apiBase = (process.env.PHANSI_API_BASE || "").trim();
 
+// Local stand-in for the Pages Function: the app now asks for /img/... on its
+// own origin, so the dev server has to answer that path too. It always reads
+// from the production archive, which is what the UI is configured to browse.
+const MEDIA_API_ORIGIN = "https://api.bokuao-playground.com";
+const MEDIA_PATH =
+  /^\/img\/([0-9]{1,6})\/((?:img|video)_[0-9]{1,3}\.(?:jpeg|jpg|png|gif|webp))$/;
+
+const serveMedia = async (req, res, pathname) => {
+  const match = pathname.match(MEDIA_PATH);
+  if (!match) {
+    res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }).end("not found");
+    return;
+  }
+
+  const target = new URL(`/ps/media/${match[1]}/${match[2]}`, MEDIA_API_ORIGIN);
+  if (target.origin !== MEDIA_API_ORIGIN) {
+    res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }).end("not found");
+    return;
+  }
+
+  const upstream = await fetch(target.toString(), {
+    headers: { Accept: "image/*" },
+    redirect: "manual",
+  });
+
+  if (upstream.status >= 300 && upstream.status < 400) {
+    res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }).end("not found");
+    return;
+  }
+  if (!upstream.ok) {
+    res
+      .writeHead(upstream.status === 404 ? 404 : 502, {
+        "content-type": "text/plain; charset=utf-8",
+      })
+      .end("not found");
+    return;
+  }
+
+  const body = Buffer.from(await upstream.arrayBuffer());
+  res.writeHead(200, {
+    "content-type": upstream.headers.get("content-type") || "application/octet-stream",
+    "content-length": body.byteLength,
+    "cache-control": "public, max-age=3600",
+    "x-content-type-options": "nosniff",
+  });
+  res.end(req.method === "HEAD" ? undefined : body);
+};
+
 /**
  * Inject the dev archive endpoint into index.html on the way out. The meta tag
  * is the single source of truth for the app; only this dev server rewrites it.
@@ -67,6 +115,18 @@ const server = createServer(async (req, res) => {
 
   const url = new URL(req.url, `http://${req.headers.host || host}`);
   const requested = decodeURIComponent(url.pathname);
+
+  if (requested.startsWith("/img/")) {
+    try {
+      await serveMedia(req, res, requested);
+    } catch {
+      res
+        .writeHead(502, { "content-type": "text/plain; charset=utf-8" })
+        .end("bad gateway");
+    }
+    return;
+  }
+
   const relative = normalize(requested === "/" ? "index.html" : requested.replace(/^\/+/, ""));
   const target = resolve(join(root, relative));
 

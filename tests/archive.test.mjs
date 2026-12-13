@@ -16,12 +16,19 @@ globalThis.document = {
   },
 };
 
+// `resolveMediaUrl` checks against the page origin, which the browser supplies.
+globalThis.location = {
+  href: "https://phansi-sorter.pages.dev/",
+  origin: "https://phansi-sorter.pages.dev",
+};
+
 const requests = [];
+let payload = { blogs: [], total: 0, page: 1, total_pages: 0 };
 globalThis.fetch = async (url) => {
   requests.push(String(url));
   return {
     ok: true,
-    json: async () => ({ blogs: [], total: 0, page: 1, total_pages: 0 }),
+    json: async () => payload,
   };
 };
 
@@ -84,40 +91,62 @@ test("ignores a base URL whose scheme is not http(s)", async () => {
   }
 });
 
-test("accepts a media URL only on the configured origin and media path", () => {
-  metas.set("phansi-api-base", "https://api.example.com/ps");
-
+test("accepts only the same-origin /img proxy path", () => {
   assert.equal(
-    resolveMediaUrl("https://api.example.com/ps/media/217/img_0.jpeg"),
-    "https://api.example.com/ps/media/217/img_0.jpeg"
+    resolveMediaUrl("/img/217/img_0.jpeg"),
+    "https://phansi-sorter.pages.dev/img/217/img_0.jpeg"
+  );
+  assert.equal(
+    resolveMediaUrl("https://phansi-sorter.pages.dev/img/217/video_1.jpg"),
+    "https://phansi-sorter.pages.dev/img/217/video_1.jpg"
   );
 
   for (const bad of [
-    "https://evil.example.com/ps/media/217/img_0.jpeg",
-    "https://api.example.com/ps/blogs/217",
-    "https://api.example.com/ps/media/../blogs/217",
-    "http://api.example.com/ps/media/217/img_0.jpeg",
-    "https://user:pass@api.example.com/ps/media/217/img_0.jpeg",
+    "https://evil.example.com/img/217/img_0.jpeg",
+    "https://api.example.com/ps/media/217/img_0.jpeg",
+    "https://phansi-sorter.pages.dev/ps/media/217/img_0.jpeg",
+    "https://phansi-sorter.pages.dev/img/../ps/media/217/img_0.jpeg",
+    "https://phansi-sorter.pages.dev/img/217/evil.svg",
+    "https://phansi-sorter.pages.dev/img/217/img_0.jpeg/extra",
+    "https://user:pass@phansi-sorter.pages.dev/img/217/img_0.jpeg",
     "javascript:alert(1)",
-    "/ps/media/217/img_0.jpeg",
-    "https://localhost/ps/media/217/img_0.jpeg",
-    "https://127.0.0.1/ps/media/217/img_0.jpeg",
-    "https://10.0.0.1/ps/media/217/img_0.jpeg",
-    "https://172.16.0.1/ps/media/217/img_0.jpeg",
-    "https://192.168.1.1/ps/media/217/img_0.jpeg",
-    "https://169.254.169.254/ps/media/217/img_0.jpeg",
-    "https://[::1]/ps/media/217/img_0.jpeg",
+    "data:image/jpeg;base64,AA==",
   ]) {
     assert.equal(resolveMediaUrl(bad), null, `must reject ${bad}`);
   }
 });
 
-test("keeps a base subpath when validating media URLs", () => {
-  metas.set("phansi-api-base", "https://api.example.com/some/ps");
+test("rewrites API media URLs to the local /img proxy", async () => {
+  metas.set("phansi-api-base", "https://api.example.com/ps");
 
-  assert.equal(
-    resolveMediaUrl("https://api.example.com/some/ps/media/1/img_0.jpeg"),
-    "https://api.example.com/some/ps/media/1/img_0.jpeg"
-  );
-  assert.equal(resolveMediaUrl("https://api.example.com/ps/media/1/img_0.jpeg"), null);
+  payload = {
+    blogs: [
+      { blog_id: 217, thumbnail_url: "https://api.example.com/ps/media/217/img_0.jpeg" },
+      { blog_id: 216, thumbnail_url: null },
+    ],
+    total: 2,
+    page: 1,
+    total_pages: 1,
+  };
+
+  const list = await fetchBlogs();
+  assert.equal(list.blogs[0].thumbnail_url, "/img/217/img_0.jpeg");
+  assert.equal(list.blogs[1].thumbnail_url, null);
+
+  payload = {
+    blog_id: 217,
+    thumbnail_url: "https://api.example.com/ps/media/217/img_0.jpeg",
+    blocks: [],
+    media: [
+      { id: 1, kind: "image", url: "https://api.example.com/ps/media/217/img_0.jpeg" },
+      { id: 2, kind: "video", url: "https://api.example.com/ps/media/217/video_1.jpg" },
+    ],
+  };
+
+  const post = await fetchBlog(217);
+  assert.equal(post.thumbnail_url, "/img/217/img_0.jpeg");
+  assert.deepEqual(post.media.map(medium => medium.url), [
+    "/img/217/img_0.jpeg",
+    "/img/217/video_1.jpg",
+  ]);
 });
