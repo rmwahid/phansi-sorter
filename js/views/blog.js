@@ -195,6 +195,50 @@ export const renderBlog = (root, { navigate }) => {
 
 /* ------------------------------------------------------------- detail screen */
 
+/**
+ * Image with a loading placeholder.
+ *
+ * The media route serves the original file and can take a while on a slow link.
+ * An <img> without intrinsic size collapses to its 1px border until the first
+ * bytes arrive, which is why a post could look like a stray line for seconds.
+ * The frame holds a placeholder in that gap, and the image is revealed once it
+ * is fully loaded instead of painting top to bottom.
+ */
+const mediaFigure = (kind, medium, caption, loadingLabel = "loading image") => {
+  let figure;
+  const status = h("span", { class: "blog-block__status", role: "status" }, loadingLabel);
+
+  const settle = (loaded) => {
+    if (!figure) return;
+    figure.classList.remove("is-loading");
+    figure.classList.add(loaded ? "is-loaded" : "is-error");
+    if (!loaded) status.textContent = "image unavailable";
+  };
+
+  const image = h("img", {
+    alt: "",
+    loading: "lazy",
+    decoding: "async",
+    onload: () => settle(true),
+    onerror: () => settle(false),
+    src: medium.url,
+  });
+
+  figure = h(
+    "figure",
+    { class: `blog-block blog-block--${kind} is-loading` },
+    h("div", { class: "blog-block__frame" }, image, status),
+    caption ? h("figcaption", { class: "muted" }, caption) : null
+  );
+
+  // A cached image can already be complete before the load listener runs.
+  queueMicrotask(() => {
+    if (image.complete && image.naturalWidth > 0) settle(true);
+  });
+
+  return figure;
+};
+
 /** Render one ordered block, resolving its media by id. */
 const blockEl = (block, mediaById) => {
   if (block.type === "text") {
@@ -207,23 +251,15 @@ const blockEl = (block, mediaById) => {
   if (block.type === "video") {
     // Only the poster was archived; the clip lives on the operator machine, so
     // the frame is shown with a note rather than pretending there is a player.
-    return h(
-      "figure",
-      { class: "blog-block blog-block--video" },
-      h("img", { src: medium.url, alt: "", loading: "lazy", decoding: "async" }),
-      h(
-        "figcaption",
-        { class: "muted" },
-        medium.duration ? `video poster · ${medium.duration}s clip` : "video poster"
-      )
+    return mediaFigure(
+      "video",
+      medium,
+      medium.duration ? `video poster · ${medium.duration}s clip` : "video poster",
+      "loading poster"
     );
   }
 
-  return h(
-    "figure",
-    { class: "blog-block blog-block--image" },
-    h("img", { src: medium.url, alt: "", loading: "lazy", decoding: "async" })
-  );
+  return mediaFigure("image", medium);
 };
 
 export const renderBlogpost = (root, { navigate }) => {

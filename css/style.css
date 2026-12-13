@@ -1379,13 +1379,74 @@ body.mode-black .muted {
   min-height: 1em;
 }
 
+.blog-block__frame {
+  position: relative;
+  display: block;
+  border: 1px solid var(--grey-dark);
+  background: var(--paper);
+}
+
 .blog-block--image img,
 .blog-block--video img {
   display: block;
   width: 100%;
   height: auto;
-  border: 1px solid var(--grey-dark);
-  background: var(--paper);
+}
+
+/* Hold space while the original file travels through the API. */
+.blog-block.is-loading .blog-block__frame {
+  min-height: clamp(160px, 42vw, 280px);
+}
+
+.blog-block.is-loading img {
+  opacity: 0;
+}
+
+.blog-block.is-loaded img {
+  opacity: 1;
+  transition: opacity 0.25s ease;
+}
+
+.blog-block__status {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  color: var(--panel-soft);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.blog-block.is-loaded .blog-block__status {
+  display: none;
+}
+
+.blog-block.is-loading .blog-block__frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.35) 50%,
+    transparent 80%
+  );
+  transform: translateX(-100%);
+  animation: blog-shimmer 1.4s ease-in-out infinite;
+}
+
+.blog-block.is-error img {
+  display: none;
+}
+
+.blog-block.is-error .blog-block__frame {
+  min-height: 120px;
+  background: var(--paper-dark);
 }
 
 .blog-block--video figcaption {
@@ -1393,6 +1454,12 @@ body.mode-black .muted {
 }
 
 /* ------------------------------------------------------------------ motion */
+
+@keyframes blog-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
 
 @keyframes flutter {
   0% {
