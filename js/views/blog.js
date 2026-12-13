@@ -253,7 +253,7 @@ const mediaFigure = (kind, medium, caption, loadingLabel = "loading image") => {
     if (!figure) return;
     figure.classList.remove("is-loading");
     figure.classList.add(loaded ? "is-loaded" : "is-error");
-    if (!loaded) status.textContent = `${noun} unavailable`;
+    if (!loaded) status.textContent = `${noun} failed to load`;
   };
 
   const retry = () => {
@@ -268,6 +268,7 @@ const mediaFigure = (kind, medium, caption, loadingLabel = "loading image") => {
   };
 
   const image = h("img", {
+    class: "blog-block__media",
     alt: "",
     // Detail images are the content, and a lazy image with no intrinsic size
     // can stay at 0x0 and never be considered visible, so it would never load.

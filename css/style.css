@@ -1386,8 +1386,7 @@ body.mode-black .muted {
   background: var(--paper);
 }
 
-.blog-block--image img,
-.blog-block--video img {
+.blog-block__media {
   display: block;
   width: 100%;
   height: auto;
@@ -1398,11 +1397,11 @@ body.mode-black .muted {
   min-height: clamp(160px, 42vw, 280px);
 }
 
-.blog-block.is-loading img {
+.blog-block.is-loading .blog-block__media {
   opacity: 0;
 }
 
-.blog-block.is-loaded img {
+.blog-block.is-loaded .blog-block__media {
   opacity: 1;
   transition: opacity 0.25s ease;
 }
@@ -1504,7 +1503,7 @@ body.mode-black .muted {
   animation: blog-shimmer 1.4s ease-in-out infinite;
 }
 
-.blog-block.is-error img {
+.blog-block.is-error .blog-block__media {
   display: none;
 }
 
